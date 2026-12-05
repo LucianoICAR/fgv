@@ -1,3 +1,35 @@
+import base64
+import zlib
+import hashlib
+import io
+import pandas as pd
+import streamlit as st
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
+
+CAMPOS = {
+ 'prazo_dias': ('Prazo planejado (dias)', 1, 180),
+ 'custo_reais': ('Custo planejado (R$)', 100, 10000000),
+ 'complexidade': ('Complexidade (1–5)', 1, 5),
+ 'experiencia_anos': ('Experiência da equipe (anos)', 0, 40),
+ 'recursos_pct': ('Disponibilidade de recursos (%)', 0, 100),
+ 'dependencias': ('Quantidade de predecessoras', 0, 20),
+ 'fornecedor_pct': ('Histórico de pontualidade do fornecedor (%)', 0, 100),
+ 'maturidade': ('Maturidade dos requisitos (1–5)', 1, 5),
+}
+XCOL = list(CAMPOS)
+ALVO = 'atrasou'
+
+def validar(df, treino=False):
+    df = df.copy()
+    obrig = ['id','pacote'] + XCOL + ([ALVO] if treino else [])
+    faltam = [c for c in obrig if c not in df]
+    if faltam: raise ValueError('Colunas ausentes: '+', '.join(faltam))
+    if df.empty or df[obrig].isna().any().any(): raise ValueError('Base vazia ou com valores ausentes.')
+    if df.id.astype(str).duplicated().any(): raise ValueError('IDs duplicados.')
     for c, (_, minimo, maximo) in CAMPOS.items():
         df[c] = pd.to_numeric(df[c], errors='raise')
         if not df[c].between(minimo,maximo).all(): raise ValueError(f'{c}: valores fora do intervalo {minimo}–{maximo}.')
@@ -126,3 +158,10 @@ with t4:
         st.table(pd.DataFrame({'Variável':[CAMPOS[c][0] for c in XCOL],'Original':[orig[c] for c in XCOL],'Simulado':[novo.iloc[0][c] for c in XCOL]}))
         st.warning('Simulação de associação, não prova de causalidade. Alterar pontualidade do fornecedor representa selecionar outro fornecedor com histórico diferente. Ações podem ter custos ou gerar novos riscos.')
         st.markdown('### Registro de resposta ao risco')
+        acao=st.text_area('Ação preventiva proposta',key=f'acao_{escolhido}')
+        resp=st.text_input('Responsável',key=f'resp_{escolhido}')
+        prazo=st.text_input('Prazo de implementação',key=f'prazo_{escolhido}')
+        impacto=st.selectbox('Impacto de um eventual atraso',['Baixo','Moderado','Alto'],key=f'imp_{escolhido}')
+        reg=pd.DataFrame([{'id':escolhido,'pacote':orig.pacote,'risco_original_pct':p0,'risco_simulado_pct':p1,'impacto':impacto,'acao':acao,'responsavel':resp,'prazo':prazo,**{f'cenario_{c}':novo.iloc[0][c] for c in XCOL}}])
+        st.download_button('Exportar resposta CSV',reg.to_csv(index=False).encode('utf-8-sig'),'resposta_'+escolhido+'.csv','text/csv',disabled=not all(x.strip() for x in [acao,resp,prazo]))
+        st.caption('Entrega: cinco riscos prioritários e justificativa, mais pelo menos uma resposta simulada e registrada.')
